@@ -2,7 +2,7 @@
 
 A home SOC lab built around **Wazuh** (SIEM/XDR). I attack my own intentionally vulnerable targets, then use Wazuh to detect, investigate, and write up what happened, so I practice both sides: bug bounty / offensive testing and SOC-style detection and reporting.
 
-> **Status:** Lab is up and Wazuh is active. Detection write-ups and incident reports are in progress (see [Reports](#reports)).
+> **Status:** Lab is up and Wazuh is active. Both targets are logging to Wazuh, and failed SSH logins against Metasploitable show up as alerts. Detection write-ups and incident reports are in progress (see [Reports](#reports)).
 
 ---
 
@@ -16,41 +16,47 @@ A home SOC lab built around **Wazuh** (SIEM/XDR). I attack my own intentionally 
 ## Lab Architecture
 
 ```
-                    +---------------------------+
-                    |      Wazuh Server         |
-                    |  Manager + Indexer +      |
-                    |  Dashboard                |
-                    +-------------+-------------+
-                                  ^
-                  agent logs / syslog / alerts
-                 +----------------+----------------+
-                 |                                 |
-      +----------+-----------+        +------------+-----------+
-      | Ubuntu Server #1     |        | Ubuntu Server #2       |
-      | - OWASP Juice Shop   |        | - Metasploitable 2     |
-      | - crAPI              |        |                        |
-      +----------+-----------+        +------------+-----------+
-                 ^                                 ^
-                 +---------------+-----------------+
-                                 | attack traffic
-                         +-------+--------+
-                         | Kali Linux     |
-                         | (attacker)     |
-                         +----------------+
+                  +-----------------------------+
+                  |        Wazuh Server         |
+                  |  Manager + Indexer +        |
+                  |  Dashboard                  |
+                  |  (VirtualBox VM, gaming PC) |
+                  +--------------+--------------+
+                                 ^
+                                 |  over Tailscale:
+                                 |  agent logs + relayed syslog
+ - - - - - - - - - - - - - - - - | - - - - - - - - - - - - - - - -
+   Laptop: isolated VirtualBox host-only network
+                                 |
+                  +--------------+--------------+
+                  | Ubuntu Server               |
+                  | - OWASP Juice Shop          |
+                  | - crAPI                     |
+                  | - Wazuh agent               |
+                  | - rsyslog relay             |
+                  +--------------+--------------+
+                                 ^
+                                 | syslog (UDP 514)
+                  +--------------+--------------+
+                  | Metasploitable 2            |
+                  | (no agent)                  |
+                  +-----------------------------+
+
+        Kali Linux (attacker) sends attack traffic to
+        the Ubuntu server targets and to Metasploitable 2
 ```
 
-All machines sit on an isolated host-only network in VirtualBox. Add IPs/hostnames if you want them shown.
+The targets and Kali sit on an isolated host-only network in VirtualBox. Wazuh runs in a separate VirtualBox VM on another machine. The Ubuntu server is the only lab VM on Tailscale, and it connects the lab to Wazuh. Metasploitable 2 is deliberately vulnerable, so it stays off Tailscale and cannot reach Wazuh directly.
 
 ## Components
 
 | Component | Role |
 |---|---|
 | Wazuh Manager / Indexer / Dashboard | SIEM/XDR: log analysis, alerting, dashboards |
-| Ubuntu Server #1 | Hosts the web/API targets |
-| OWASP Juice Shop | Vulnerable web app target (on Server #1) |
-| crAPI | Vulnerable API target (on Server #1) |
-| Ubuntu Server #2 | Hosts Metasploitable 2 |
-| Metasploitable 2 | Vulnerable network target |
+| Ubuntu Server | Hosts the web/API targets, runs a Wazuh agent, and relays Metasploitable's logs |
+| OWASP Juice Shop | Vulnerable web app target (on the Ubuntu server) |
+| crAPI | Vulnerable API target (on the Ubuntu server) |
+| Metasploitable 2 | Vulnerable network target, logs via syslog (no agent) |
 | Kali Linux | Attacker machine, generates attack traffic |
 
 ## Setup
@@ -66,13 +72,13 @@ sudo bash ./wazuh-install.sh -a
 
 Save the admin credentials the installer prints at the end.
 
-**2. Deploy agents**
+**2. Deploy the agent**
 
-In the Wazuh dashboard go to *Agents → Deploy new agent*, pick the OS, and run the generated command on each monitored host.
+In the Wazuh dashboard go to *Agents → Deploy new agent*, pick the OS, and run the generated command on the Ubuntu server.
 
 **3. Verify**
 
-- Agents show as **Active** in the dashboard
+- The agent shows as **Active** in the dashboard
 - Run a test action (failed SSH login, file change) and confirm an alert fires
 
 **4. Enable useful modules**
@@ -80,7 +86,38 @@ In the Wazuh dashboard go to *Agents → Deploy new agent*, pick the OS, and run
 - File Integrity Monitoring (FIM)
 - Vulnerability Detection
 - Security Configuration Assessment (SCA)
-- Log collection from target apps ([web server / app logs])
+- Log collection from the target apps
+
+**5. Log Metasploitable 2 through the Ubuntu server**
+
+Metasploitable 2 is too old for a current Wazuh agent, and I keep it off Tailscale on purpose. Instead it sends syslog to the Ubuntu server, which forwards it to Wazuh. Three small config changes, one per machine:
+
+*Wazuh server*: add this block to `/var/ossec/etc/ossec.conf` just above the last `</ossec_config>`, then run `sudo systemctl restart wazuh-manager`:
+
+```xml
+<remote>
+  <connection>syslog</connection>
+  <port>514</port>
+  <protocol>udp</protocol>
+  <allowed-ips>UBUNTU_SERVER_TAILSCALE_IP</allowed-ips>
+</remote>
+```
+
+*Ubuntu server*: create `/etc/rsyslog.d/10-relay.conf`, then run `sudo systemctl restart rsyslog`:
+
+```
+module(load="imudp")
+input(type="imudp" port="514")
+:fromhost-ip, startswith, "192.168.56." @WAZUH_TAILSCALE_IP
+```
+
+*Metasploitable 2*: add this line to the bottom of `/etc/syslog.conf` (a Tab after `*.*`), then run `sudo /etc/init.d/sysklogd restart`:
+
+```
+*.*	@UBUNTU_SERVER_HOST_ONLY_IP
+```
+
+Wazuh sees these events as coming from the Ubuntu server, since it relays them. Metasploitable's details are inside the log text. Generate a real event to test it, for example a few failed SSH logins from Kali, because a plain test message does not match any rule and will not raise an alert.
 
 ## What This Lab Detects
 
@@ -117,7 +154,3 @@ Write-ups are in progress.
 ## Disclaimer
 
 This lab runs on systems I own, on an isolated network. Only attack targets you own or have explicit written authorization to test. The vulnerable machines here must never be exposed to the internet.
-
-## License
-
-[MIT or your choice]
