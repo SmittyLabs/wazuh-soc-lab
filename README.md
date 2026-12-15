@@ -2,7 +2,7 @@
 
 A home SOC lab built around **Wazuh** (SIEM/XDR). I attack my own intentionally vulnerable targets, then use Wazuh to detect, investigate, and write up what happened, so I practice both sides: bug bounty / offensive testing and SOC-style detection and reporting.
 
-> **Status:** Lab is up and Wazuh is active. Both targets are logging to Wazuh, and failed SSH logins against Metasploitable show up as alerts. Detection write-ups and incident reports are in progress (see [Reports](#reports)).
+> **Status:** Lab is up and Wazuh is active. Both targets are logging to Wazuh, and failed SSH logins against Metasploitable show up as alerts. The first detection report is up, with more in progress (see [Reports](#reports)).
 
 ---
 
@@ -149,7 +149,11 @@ Every exercise gets a short write-up using the same template:
 5. **Verdict & Severity**
 6. **Recommendations**: fixes and detection improvements
 
-Write-ups are in progress.
+### Reports so far
+
+- [2026-12-15: Failed SSH logins against Metasploitable 2](reports/2026-12-15-failed-ssh-logins.md) (Wazuh rule 5710)
+
+More write-ups will be added to the [`reports`](reports/) folder as I run more tests.
 
 ## Disclaimer
 
