@@ -1,8 +1,9 @@
+
 # SOC Lab: Wazuh Detection & Monitoring Home Lab
 
 A home SOC lab built around **Wazuh** (SIEM/XDR). I attack my own intentionally vulnerable targets, then use Wazuh to detect, investigate, and write up what happened, so I practice both sides: bug bounty / offensive testing and SOC-style detection and reporting.
 
-> **Status:** Lab is up and Wazuh is active. Both targets are logging to Wazuh, and failed SSH logins against Metasploitable show up as alerts. Two reports are up, with more in progress (see [Reports](#reports)).
+> **Status:** Lab is up and Wazuh is active. Both targets are logging to Wazuh, and failed SSH logins against Metasploitable show up as alerts. Three reports are up, with more in progress (see [Reports](#reports)).
 
 ---
 
@@ -108,7 +109,7 @@ Metasploitable 2 is too old for a current Wazuh agent, and I keep it off Tailsca
 ```
 module(load="imudp")
 input(type="imudp" port="514")
-:fromhost-ip, startswith, "192.168.56." @WAZUH_TAILSCALE_IP
+:fromhost-ip, startswith, "xxx.xxx.xx.xxx." @WAZUH_TAILSCALE_IP
 ```
 
 *Metasploitable 2*: add this line to the bottom of `/etc/syslog.conf` (a Tab after `*.*`), then run `sudo /etc/init.d/sysklogd restart`:
@@ -153,6 +154,7 @@ Every exercise gets a short write-up using the same template:
 
 - [2026-12-15: Failed SSH logins against Metasploitable 2](reports/2026-12-15-failed-ssh-logins.md) (Wazuh rule 5710)
 - [2026-12-17: SQL injection login bypass on Juice Shop, a detection gap](reports/2026-12-17-sql-injection-juice-shop.md) (no alert fired)
+- [2026-12-17: SSH brute force against Metasploitable 2, ending in a successful login](reports/2026-12-17-brute-force-ssh-metasploitable.md) (Wazuh rule 2502, MITRE T1110 + T1078)
 
 More write-ups will be added to the [`reports`](reports/) folder as I run more tests.
 
