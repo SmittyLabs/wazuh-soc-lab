@@ -44,6 +44,15 @@ This alert is a correlation rule: it fires once Wazuh sees enough repeated authe
 
 Wazuh logged the login event itself (via PAM), and its MITRE mapping correctly identified it as a "Valid Accounts" technique — the right classification for an attacker who obtained working credentials (whether by guessing, phishing, or reuse) and logged in through a normal, legitimate path rather than exploiting a vulnerability.
 
+**Composite correlation: a single alert for the whole pattern**
+
+- **Rule ID:** 40112
+- **Rule level:** 12
+- **Rule description:** Multiple authentication failures followed by a success
+- **Account:** `msfadmin`
+
+Beyond the two separate alerts above, Wazuh also raised a single higher-severity composite alert that ties the failed attempts and the successful login together into one event. This alert appeared in Threat Hunting later than the individual alerts, likely because this type of composite rule needs a wider time window to confirm the full failure-then-success pattern before firing. It's a stronger signal on its own than either of the individual alerts, since it directly flags the exact scenario that matters: a login that followed a burst of failures, rather than requiring an analyst to manually connect two separate alerts.
+
 ## 4. Analysis
 
 The first SSH report in this lab (2026-12-15) showed single failed-login alerts for a handful of manual attempts. This report shows the same pipeline holding up under a much higher volume and producing a qualitatively different alert — a brute-force correlation, not just repeated single-event alerts. That answers the open question from report 1: the relay path can carry enough detail for Wazuh's frequency-based detections to work correctly, at least for SSH.
@@ -59,7 +68,7 @@ In this test, the attempt did eventually succeed, using a weak/default credentia
 
 ## 6. Recommendations
 
-- **Detection:** Confirmed — Wazuh correctly flagged both the brute-force burst and the successful login that followed it, with an accurate MITRE tag on each.
+- **Detection:** Confirmed, at three levels — the brute-force burst, the successful login, and a composite rule (40112) that correctly correlated the two into one higher-severity alert. In a real SOC, that composite alert is the one worth triaging first, since it's already done the work of connecting the failures to the success.
 - **Response:** The real gap here isn't detection, it's response. Wazuh saw the brute force and the successful login, but nothing stopped the attacker between the two. In a real environment, pair the brute-force alert with an automated response (such as a temporary IP block or account lockout) so a detected brute-force attempt can't quietly succeed afterward.
 - **Hardening (for a real host):** Rate-limit SSH connection attempts (e.g. `fail2ban` or SSH's own `MaxAuthTries`/connection throttling), disable password auth in favor of keys, and never leave a service exposed with a known default credential, as `msfadmin:msfadmin` was here.
 - **Comparison:** This report pairs well with the 2026-12-15 report — same target, same account, same relay path, but a different (and more realistic) attack pattern and a stronger detection outcome.
